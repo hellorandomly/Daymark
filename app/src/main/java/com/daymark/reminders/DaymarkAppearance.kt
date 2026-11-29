@@ -25,7 +25,7 @@ import kotlin.math.sin
 
 internal enum class DaymarkPalette(val title: String, val light: Color, val dark: Color, val warm: Color) {
     Lilac("Lilac", Color(0xFF7851D6), Color(0xFFC49AFF), Color(0xFFFFCBAF)),
-    Lagoon("Lagoon", Color(0xFF087369), Color(0xFF79DFCC), Color(0xFF8FCBFF)),
+    Lagoon("Lagoon", Color(0xFF167C72), Color(0xFF86D8CA), Color(0xFFFFA985)),
     Ember("Ember", Color(0xFFA84051), Color(0xFFFF9FAB), Color(0xFFFFCC8D)),
     Dusk("Dusk", Color(0xFF435CC2), Color(0xFFA5B8FF), Color(0xFFEAB3FF));
 }

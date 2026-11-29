@@ -36,7 +36,8 @@ class ReminderLaterActivity : ComponentActivity() {
                         if (busy) return
                         busy = true
                         scope.launch {
-                            if (ReminderScheduler.respond(this@ReminderLaterActivity, key, time, centerOnly = true, focusTimer = focus)) {
+                            if (ReminderScheduler.respond(this@ReminderLaterActivity, key, time,
+                                    centerOnly = !focus, focusTimer = focus)) {
                                 finish()
                             } else {
                                 error = "This alert or time is no longer available."

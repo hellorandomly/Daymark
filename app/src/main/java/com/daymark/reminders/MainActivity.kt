@@ -85,6 +85,8 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.AlertDialog
@@ -93,7 +95,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +105,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -147,11 +150,11 @@ private val LocalPalette = compositionLocalOf { DaymarkPalette.Lilac }
 
 private object DaymarkColors {
     val canvas: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF151B19) else Color(0xFFF6F4EC)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF12201F) else Color(0xFFF1F5F3)
     val ink: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFFF8F1FF) else Color(0xFF1D302C)
+        @Composable get() = if (DarkDaymark.current) Color(0xFFE8F2EE) else Color(0xFF193331)
     val muted: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFFC4B9D2) else Color(0xFF566860)
+        @Composable get() = if (DarkDaymark.current) Color(0xFFA8C0B9) else Color(0xFF6D827E)
     val violet: Color
         @Composable get() = if (DarkDaymark.current) LocalPalette.current.dark else LocalPalette.current.light
     val violetDark: Color
@@ -168,15 +171,15 @@ private object DaymarkColors {
     val mint: Color
         @Composable get() = if (DarkDaymark.current) Color(0xFF294C46) else Color(0xFFD9F0E3)
     val card: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF212D29) else Color(0xFFFFFEF8)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF1D302E) else Color(0xFFFCFDFC)
     val line: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF42544B) else Color(0xFFD5D8CB)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF38514C) else Color(0xFFD7E3DE)
     val white: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF2C3934) else Color(0xFFFFFFFF)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF29413D) else Color(0xFFFFFFFF)
 }
 
 private enum class MainTab(val label: String) {
-    Today("Ready"), Upcoming("Dated"), Lists("Folders")
+    Today("Today"), Upcoming("Upcoming"), Lists("Lists")
 }
 
 class MainActivity : ComponentActivity() {
@@ -242,6 +245,9 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
     var editorOpen by remember { mutableStateOf(false) }
     var editingReminder by remember { mutableStateOf<Reminder?>(null) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var quickText by remember { mutableStateOf("") }
     var stripSchedule by remember { mutableStateOf(false) }
     var voiceOpen by remember { mutableStateOf(false) }
@@ -339,11 +345,7 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
     }
 
     val activeItems = if (showCompleted) doneItems else visibleItems
-    var deskId by remember { androidx.compose.runtime.mutableLongStateOf(preferences.getLong("work_on_desk", 0L)) }
-    var candidate by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(0L) }
-    val deskItems = incomplete.filter { it.dueAtMillis == null || it.dueAtMillis.toLocalDate() <= today }
-    val desk = deskItems.firstOrNull { it.id == candidate } ?: deskItems.firstOrNull { it.id == deskId } ?: deskItems.firstOrNull()
-    val started = desk != null && desk.id == deskId
+    val highlight = if (!showCompleted && tab == MainTab.Today) activeItems.firstOrNull { it.dueAtMillis != null } else null
     fun setCompleted(reminder: Reminder, checked: Boolean) {
         scope.launch {
             if (!checked) {
@@ -357,35 +359,55 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
             }
         }
     }
-    var archiveOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val pageReveal = remember { Animatable(1f) }
+    val pageDeparture = remember { Animatable(1f) }
+    var dockTab by remember { mutableStateOf(MainTab.Today) }
+    var tabDirection by remember { mutableIntStateOf(0) }
+    LaunchedEffect(dockTab) {
+        if (dockTab != tab) {
+            pageDeparture.animateTo(0f, tween(95))
+            tabDirection = if (dockTab.ordinal > tab.ordinal) 1 else -1
+            pageReveal.snapTo(0f)
+            tab = dockTab
+            pageDeparture.snapTo(1f)
+            pageReveal.animateTo(1f, spring(dampingRatio = .73f, stiffness = 340f))
+        } else {
+            pageDeparture.snapTo(1f)
+            pageReveal.snapTo(1f)
+        }
+    }
     androidx.compose.material3.Scaffold(
         containerColor = DaymarkColors.canvas,
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) }
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
+        bottomBar = { DaymarkActionBar(
+            onAdd = { editingReminder = null; quickText = ""; editorOpen = true },
+            onSearch = { searchOpen = true },
+            onMore = { moreOpen = true }
+        ) }
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize().blur(if (editorOpen) 18.dp else 0.dp)) {
+        Box(Modifier.fillMaxSize().blur(if (editorOpen) 18.dp else 0.dp).dockBackdrop(innerPadding.calculateBottomPadding())) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                translationX = tabDirection * (1f - pageReveal.value) * 38.dp.toPx()
+                alpha = (pageDeparture.value * (.38f + pageReveal.value * .62f)).coerceIn(0f, 1f)
+                scaleX = .985f + .015f * pageReveal.value
+                scaleY = scaleX
+            }.background(
+                Brush.verticalGradient(listOf(DaymarkColors.lilac.copy(alpha = .82f), DaymarkColors.canvas, DaymarkColors.coral.copy(alpha = .72f)))
+            ),
             contentPadding = PaddingValues(start = 22.dp, end = 22.dp,
                 top = innerPadding.calculateTopPadding() + 18.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(15.dp)
         ) {
             item {
-                GuideCover(today.format(DateTimeFormatter.ofPattern("EEE · d MMM yyyy", Locale.getDefault()))) { settingsOpen = true }
+                HeaderBlock(
+                    tab = tab,
+                    activeCount = visibleItems.size,
+                    onSettings = { settingsOpen = true }
+                )
             }
             item {
-                WorkCard(desk, started, onStart = {
-                    if (desk != null) {
-                        deskId = if (started) 0L else desk.id
-                        preferences.edit().putLong("work_on_desk", deskId).apply()
-                        if (started) {
-                            candidate = 0L
-                            setCompleted(desk, true)
-                        }
-                    }
-                }, onChoose = if (deskItems.size < 2) null else ({
-                    candidate = deskItems[(deskItems.indexOf(desk) + 1) % deskItems.size].id
-                }), onEdit = { editingReminder = desk; editorOpen = true },
-                    onCapture = { editingReminder = null; editorOpen = true })
+                DaymarkNavigation(tab = dockTab, onSelect = { dockTab = it })
             }
             item {
                 QuickAddCard(
@@ -419,35 +441,15 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
                     }
                 }
             }
-            item {
-                Surface(onClick = { archiveOpen = !archiveOpen }, color = DaymarkColors.coral,
-                    shape = RoundedCornerShape(topStart = 5.dp, topEnd = 25.dp),
-                    border = BorderStroke(1.dp, DaymarkColors.ink)) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Card index", Modifier.weight(1f), fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                            fontSize = 25.sp, color = DaymarkColors.ink)
-                        Text("${incomplete.size} open  " + if (archiveOpen) "−" else "+", color = DaymarkColors.ink)
-                    }
+            if (parked.isNotEmpty() && tab == MainTab.Today && !showCompleted) {
+                item {
+                    SectionHeading("In notification center", "${parked.size} parked")
+                }
+                items(parked, key = { "parked-${it.reminderId}-${it.scheduledAt}" }) { occurrence ->
+                    val reminder = reminders.firstOrNull { it.id == occurrence.reminderId }
+                    if (reminder != null) ParkedReminderCard(reminder, occurrence)
                 }
             }
-            if (archiveOpen) {
-                items(parked, key = { "parked-${it.reminderId}-${it.scheduledAt}" }) { occurrence ->
-                    val title = reminders.firstOrNull { it.id == occurrence.reminderId }?.title
-                    if (title != null) TextButton(onClick = {
-                        scope.launch {
-                            val posted = ReminderScheduler.park(context, occurrence)
-                            snackbar.showSnackbar(if (posted) "Reminder sent to notification center" else "Check Daymark’s notification settings")
-                        }
-                    }) { Text("Show in notification center · $title") }
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        MainTab.entries.forEach { section ->
-                            FilterChip(selected = tab == section, onClick = { tab = section },
-                                label = { Text(section.label) })
-                        }
-                    }
-                }
             if (tab == MainTab.Lists) {
                 item {
                     ListOverview(lists, selectedList, incomplete, onSelect = { selectedList = it })
@@ -482,7 +484,15 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
                     }
                 }
             }
-            val displayItems = activeItems
+            if (highlight != null) {
+                item(key = highlight.id) {
+                    NextReminderCard(highlight, onDone = { setCompleted(highlight, true) }) {
+                        editingReminder = highlight
+                        editorOpen = true
+                    }
+                }
+            }
+            val displayItems = activeItems.filter { it.id != highlight?.id }
             if (activeItems.isEmpty()) {
                 item { EmptyState(tab = tab, selectedList = selectedList, completed = showCompleted) }
             } else {
@@ -501,7 +511,6 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
                     }
                 }
             }
-            }
         }
     }
 
@@ -512,6 +521,44 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
             stripSchedule = false
             voiceOpen = false
         })
+    }
+    if (moreOpen) {
+        DaymarkMoreSheet(
+            currentTab = tab,
+            completedVisible = showCompleted,
+            onDismiss = { moreOpen = false },
+            onSection = { selected ->
+                dockTab = selected
+                moreOpen = false
+            },
+            onCompleted = {
+                showCompleted = !showCompleted
+                moreOpen = false
+            },
+            onSettings = {
+                moreOpen = false
+                settingsOpen = true
+            },
+            onSearch = {
+                moreOpen = false
+                searchOpen = true
+            }
+        )
+    }
+    if (searchOpen) {
+        ReminderSearchDialog(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            reminders = reminders.filterNot { it.isCompleted },
+            onDismiss = { searchOpen = false; searchQuery = "" },
+            onComplete = { setCompleted(it, true) },
+            onOpen = { reminder ->
+                searchOpen = false
+                searchQuery = ""
+                editingReminder = reminder
+                editorOpen = true
+            }
+        )
     }
     if (editorOpen) {
         ReminderEditor(
@@ -570,9 +617,87 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
 }
 
 @Composable
+private fun HeaderBlock(tab: MainTab, activeCount: Int, onSettings: () -> Unit) {
+    val dateText = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE  |  MMMM d", Locale.getDefault()))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(dateText.uppercase(Locale.getDefault()), color = DaymarkColors.violetDark, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(DaymarkColors.white.copy(alpha = .58f))
+                        .border(1.dp, DaymarkColors.white.copy(alpha = .75f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp))
+                Text(
+                    when (tab) {
+                        MainTab.Today -> "Today"
+                        MainTab.Upcoming -> "Upcoming"
+                        MainTab.Lists -> "Lists"
+                    },
+                    color = DaymarkColors.ink,
+                    fontSize = 35.sp,
+                    lineHeight = 39.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-1.2).sp
+                )
+            }
+            IconButton(onClick = onSettings, modifier = Modifier.size(50.dp).shadow(7.dp, CircleShape).clip(CircleShape)
+                .background(Brush.linearGradient(listOf(DaymarkColors.lilacDeep, DaymarkColors.white.copy(alpha = .88f))))
+                .border(1.dp, DaymarkColors.white.copy(alpha = .9f), CircleShape)) {
+                Icon(Icons.Outlined.Settings, contentDescription = "Reminder settings", tint = DaymarkColors.violetDark, modifier = Modifier.size(21.dp))
+            }
+        }
+        Text(
+            when (tab) {
+                MainTab.Today -> if (activeCount == 1) "1 reminder today" else "$activeCount reminders today"
+                MainTab.Upcoming -> if (activeCount == 1) "1 scheduled reminder" else "$activeCount scheduled reminders"
+                MainTab.Lists -> "Browse reminders by list"
+            },
+            color = DaymarkColors.muted,
+            fontSize = 14.sp,
+            lineHeight = 21.sp
+        )
+    }
+}
+
+@Composable
+private fun NextReminderCard(reminder: Reminder, onDone: () -> Unit, onOpen: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+            .shadow(10.dp, RoundedCornerShape(26.dp), ambientColor = DaymarkColors.violet.copy(alpha = .17f), spotColor = DaymarkColors.violet.copy(alpha = .15f))
+            .background(Brush.linearGradient(listOf(DaymarkColors.lilacDeep, DaymarkColors.coral, DaymarkColors.butter)))
+            .border(1.dp, DaymarkColors.white.copy(alpha = .72f), RoundedCornerShape(26.dp)).clickable(onClick = onOpen)
+            .padding(horizontal = 19.dp, vertical = 18.dp)
+    ) {
+        Box(
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(79.dp)
+                .clip(CircleShape).background(DaymarkColors.white.copy(alpha = .38f)),
+            contentAlignment = Alignment.Center
+        ) {
+            IconButton(onClick = onDone, modifier = Modifier.size(50.dp).clip(CircleShape).background(DaymarkColors.butter)) {
+                Icon(Icons.Outlined.Check, contentDescription = "Complete reminder", tint = DaymarkColors.violetDark, modifier = Modifier.size(24.dp))
+            }
+        }
+        Column(modifier = Modifier.fillMaxWidth(.72f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val due = reminder.dueAtMillis ?: return@Column
+            Text(if (due < System.currentTimeMillis()) "Overdue" else "Next reminder", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DaymarkColors.ink)
+            Text(
+                reminder.title,
+                fontSize = 22.sp,
+                lineHeight = 27.sp,
+                color = DaymarkColors.ink,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(formatDueAt(due, reminder.allDay), fontSize = 12.sp, color = DaymarkColors.violetDark)
+        }
+    }
+}
+
+@Composable
 private fun QuickAddCard(value: String, onValueChange: (String) -> Unit, onAdd: () -> Unit, onDetails: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(DaymarkColors.card).border(1.dp, DaymarkColors.line, RoundedCornerShape(12.dp)).padding(start = 14.dp, end = 9.dp, top = 9.dp, bottom = 9.dp),
+        modifier = Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(25.dp), ambientColor = DaymarkColors.violet.copy(alpha = .16f), spotColor = DaymarkColors.violet.copy(alpha = .12f))
+            .clip(RoundedCornerShape(25.dp)).background(Brush.linearGradient(listOf(DaymarkColors.card.copy(alpha = .91f), DaymarkColors.lilac.copy(alpha = .78f))))
+            .border(1.dp, DaymarkColors.white.copy(alpha = .88f), RoundedCornerShape(25.dp)).padding(start = 14.dp, end = 9.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(38.dp).clip(CircleShape).background(DaymarkColors.lilacDeep.copy(alpha = .82f)), contentAlignment = Alignment.Center) {
@@ -620,10 +745,10 @@ private fun ListOverview(lists: List<String>, selected: String, open: List<Remin
             }
             Surface(
                 onClick = { onSelect(name) },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = if (chosen) DaymarkColors.lilacDeep.copy(alpha = .86f) else DaymarkColors.white.copy(alpha = .74f),
                 border = BorderStroke(if (chosen) 1.5.dp else 1.dp, if (chosen) DaymarkColors.violet.copy(alpha = .48f) else DaymarkColors.white.copy(alpha = .9f)),
-                shadowElevation = 0.dp
+                shadowElevation = if (chosen) 5.dp else 1.dp
             ) {
                 Row(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val foreground = DaymarkColors.ink
@@ -646,7 +771,10 @@ private fun ReminderCard(reminder: Reminder, onToggle: (Boolean) -> Unit, onOpen
     val dueLabel = reminder.dueAtMillis?.let { formatDueAt(it, reminder.allDay) }
     val pastDue = !reminder.isCompleted && reminder.dueAtMillis?.let { it < System.currentTimeMillis() } == true
     Row(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DaymarkColors.card).border(1.dp, DaymarkColors.line, RoundedCornerShape(8.dp)).clickable(onClick = onOpen).padding(start = 10.dp, end = 15.dp, top = 13.dp, bottom = 13.dp),
+        modifier = modifier.fillMaxWidth().shadow(5.dp, RoundedCornerShape(23.dp), ambientColor = DaymarkColors.violet.copy(alpha = .1f), spotColor = DaymarkColors.violet.copy(alpha = .08f))
+            .clip(RoundedCornerShape(23.dp)).background(DaymarkColors.card.copy(alpha = .84f))
+            .border(1.dp, DaymarkColors.white.copy(alpha = .9f), RoundedCornerShape(23.dp))
+            .clickable(onClick = onOpen).padding(start = 10.dp, end = 15.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(
@@ -702,7 +830,9 @@ private fun EmptyState(tab: MainTab, selectedList: String, completed: Boolean) {
         else -> "Add a reminder above when something comes to mind."
     }
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(DaymarkColors.lilac).padding(horizontal = 22.dp, vertical = 30.dp),
+        modifier = Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(28.dp), ambientColor = DaymarkColors.violet.copy(alpha = .1f), spotColor = DaymarkColors.violet.copy(alpha = .08f))
+            .clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(DaymarkColors.white.copy(alpha = .88f), DaymarkColors.lilac.copy(alpha = .82f), DaymarkColors.coral.copy(alpha = .48f))))
+            .border(1.dp, DaymarkColors.white.copy(alpha = .94f), RoundedCornerShape(28.dp)).padding(horizontal = 22.dp, vertical = 30.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
@@ -711,6 +841,253 @@ private fun EmptyState(tab: MainTab, selectedList: String, completed: Boolean) {
         }
         Text(title, fontWeight = FontWeight.Bold, color = DaymarkColors.ink, fontSize = 16.sp)
         Text(subtitle, color = DaymarkColors.muted, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun DaymarkNavigation(tab: MainTab, onSelect: (MainTab) -> Unit) {
+    val tabs = MainTab.entries
+    val currentTab by androidx.compose.runtime.rememberUpdatedState(tab)
+    val select by androidx.compose.runtime.rememberUpdatedState(onSelect)
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    var dragPosition by remember { mutableStateOf<Float?>(null) }
+    val settledPosition by animateFloatAsState(
+        dragPosition ?: tab.ordinal.toFloat(),
+        if (dragPosition == null) spring(dampingRatio = .62f, stiffness = 460f) else snap(),
+        label = "Dock selection"
+    )
+    val pill = RoundedCornerShape(50)
+    val selectedText = if (DarkDaymark.current) Color(0xFF291638) else Color.White
+    val glassAlpha = if (Build.VERSION.SDK_INT >= 31) .64f else .94f
+    Box(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+            .shadow(12.dp, pill, clip = false)
+            .clip(pill)
+            .background(Brush.verticalGradient(listOf(DaymarkColors.white.copy(alpha = glassAlpha), DaymarkColors.card.copy(alpha = glassAlpha))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .34f), DaymarkColors.line.copy(alpha = .6f))), pill)
+            .padding(5.dp)
+    ) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().selectableGroup().pointerInput(direction) {
+                val segment = size.width.toFloat() / tabs.size
+                if (segment <= 0f) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { dragPosition = currentTab.ordinal.toFloat() },
+                    onDragEnd = {
+                        dragPosition?.let { select(tabs[it.roundToInt().coerceIn(tabs.indices)]) }
+                        dragPosition = null
+                    },
+                    onDragCancel = { dragPosition = null },
+                    onHorizontalDrag = { change, delta ->
+                        change.consume()
+                        dragPosition = ((dragPosition ?: currentTab.ordinal.toFloat()) + direction * delta / segment)
+                            .coerceIn(0f, tabs.lastIndex.toFloat())
+                    }
+                )
+            }
+        ) {
+            val segment = maxWidth / tabs.size
+            val position = dragPosition ?: settledPosition
+            Box(Modifier.offset(x = segment * position).width(segment).height(52.dp).clip(pill)
+                .background(Brush.verticalGradient(listOf(DaymarkColors.violet, DaymarkColors.violetDark))))
+            Row(Modifier.fillMaxWidth()) {
+            MainTab.entries.forEach { item ->
+                val selected = item == tab
+                val tint = if (position.roundToInt() == item.ordinal) selectedText else DaymarkColors.ink
+                val icon = when (item) {
+                    MainTab.Today -> Icons.Outlined.Today
+                    MainTab.Upcoming -> Icons.Outlined.CalendarMonth
+                    MainTab.Lists -> Icons.Outlined.Inbox
+                }
+                Column(
+                    Modifier.weight(1f).height(52.dp).clip(pill)
+                        .selectable(selected, role = Role.Tab, onClick = { onSelect(item) }),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                    Text(item.label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaymarkActionBar(onAdd: () -> Unit, onSearch: () -> Unit, onMore: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 10.dp)
+            .shadow(16.dp, RoundedCornerShape(30.dp), spotColor = DaymarkColors.violet.copy(alpha = .12f))
+            .clip(RoundedCornerShape(30.dp))
+            .background(DaymarkColors.card.copy(alpha = .96f))
+            .border(1.dp, DaymarkColors.white, RoundedCornerShape(30.dp))
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ActionBarItem("Add", Icons.Outlined.Add, onAdd, Modifier.weight(1f))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            IconButton(
+                onClick = onSearch,
+                modifier = Modifier.size(56.dp).shadow(8.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(DaymarkColors.violet, DaymarkColors.violetDark)))
+                    .border(2.dp, DaymarkColors.card, CircleShape)
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = "Search reminders", tint = Color.White, modifier = Modifier.size(25.dp))
+            }
+        }
+        ActionBarItem("More", Icons.Outlined.MoreHoriz, onMore, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ActionBarItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(onClick = onClick, modifier = modifier.height(54.dp), color = Color.Transparent,
+        shape = RoundedCornerShape(18.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(icon, contentDescription = null, tint = DaymarkColors.ink, modifier = Modifier.size(20.dp))
+            Text(label, color = DaymarkColors.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DaymarkMoreSheet(currentTab: MainTab, completedVisible: Boolean,
+    onDismiss: () -> Unit,
+    onSection: (MainTab) -> Unit, onCompleted: () -> Unit, onSettings: () -> Unit,
+    onSearch: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DaymarkColors.canvas,
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)
+            .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Your day, your way", color = DaymarkColors.muted, fontSize = 11.sp,
+                letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+            Text("Go to", color = DaymarkColors.ink, fontSize = 30.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = (-.8).sp)
+            MainTab.entries.forEachIndexed { index, section ->
+                val description = when (section) {
+                    MainTab.Today -> "Everything ready for today"
+                    MainTab.Upcoming -> "A calmer view of what’s ahead"
+                    MainTab.Lists -> "Your projects, grouped your way"
+                }
+                Surface(onClick = { onSection(section) }, shape = RoundedCornerShape(21.dp),
+                    color = if (section == currentTab) DaymarkColors.lilacDeep else DaymarkColors.card,
+                    border = BorderStroke(1.dp, DaymarkColors.line)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
+                            .background(listOf(DaymarkColors.mint, DaymarkColors.butter, DaymarkColors.coral)[index])) {
+                            Icon(when (section) {
+                                MainTab.Today -> Icons.Outlined.Today
+                                MainTab.Upcoming -> Icons.Outlined.CalendarMonth
+                                MainTab.Lists -> Icons.Outlined.Inbox
+                            }, contentDescription = null, tint = DaymarkColors.ink, modifier = Modifier.align(Alignment.Center))
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(section.label, color = DaymarkColors.ink, fontWeight = FontWeight.Bold)
+                            Text(description, color = DaymarkColors.muted, fontSize = 12.sp)
+                        }
+                        if (section == currentTab) Text("HERE", color = DaymarkColors.violetDark,
+                            fontSize = 9.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MoreActionCard(if (completedVisible) "Open reminders" else "Completed", Icons.Outlined.Checklist,
+                    onCompleted, Modifier.weight(1f))
+                MoreActionCard("Search", Icons.Outlined.Search, onSearch, Modifier.weight(1f))
+            }
+            Surface(onClick = onSettings, shape = RoundedCornerShape(19.dp), color = DaymarkColors.card,
+                border = BorderStroke(1.dp, DaymarkColors.line)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Settings, contentDescription = null, tint = DaymarkColors.violet)
+                    Text("Settings & appearance", color = DaymarkColors.ink, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreActionCard(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(20.dp),
+        color = DaymarkColors.lilac, border = BorderStroke(1.dp, DaymarkColors.line)) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, contentDescription = null, tint = DaymarkColors.violet)
+            Text(label, color = DaymarkColors.ink, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ReminderSearchDialog(query: String, onQueryChange: (String) -> Unit,
+    reminders: List<Reminder>, onDismiss: () -> Unit, onComplete: (Reminder) -> Unit,
+    onOpen: (Reminder) -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedCornerShape(28.dp))
+            .background(DaymarkColors.canvas).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Find your next step", color = DaymarkColors.ink, fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold)
+                    Text("Search tasks, notes, and lists", color = DaymarkColors.muted, fontSize = 13.sp)
+                }
+                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close search") }
+            }
+            OutlinedTextField(value = query, onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Try a project or a phrase") }, leadingIcon = {
+                    Icon(Icons.Outlined.Search, contentDescription = null)
+                })
+            val matching = remember(query, reminders) {
+                if (query.isBlank()) reminders else reminders.filter {
+                    it.title.contains(query, true) || it.notes.contains(query, true) || it.listName.contains(query, true)
+                }
+            }
+            if (matching.isEmpty()) {
+                EmptyState(MainTab.Today, "All lists", false)
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    items(matching, key = { it.id }) { reminder ->
+                        ReminderCard(reminder, onToggle = { checked -> if (checked) onComplete(reminder) },
+                            onOpen = { onOpen(reminder) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeading(title: String, trailing: String? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), color = DaymarkColors.ink, fontSize = 17.sp,
+            fontWeight = FontWeight.Bold)
+        trailing?.let { Text(it, color = DaymarkColors.violetDark, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun ParkedReminderCard(reminder: Reminder, occurrence: Occurrence) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(DaymarkColors.card)
+        .border(1.dp, DaymarkColors.line, RoundedCornerShape(20.dp)).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.Outlined.NotificationsNone, contentDescription = null, tint = DaymarkColors.violet,
+            modifier = Modifier.size(21.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(reminder.title, color = DaymarkColors.ink, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("In notification center · ${formatDueAt(occurrence.alertAt, false)}",
+                color = DaymarkColors.muted, fontSize = 11.sp)
+        }
     }
 }
 
@@ -757,7 +1134,8 @@ private fun ReminderEditor(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (existing == null) "New reminder" else "Edit reminder", fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, color = DaymarkColors.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (existing == null) "A new reminder" else "Edit reminder", color = DaymarkColors.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Add a date, time, or note.", color = DaymarkColors.muted, fontSize = 12.sp)
                 }
                 IconButton(onClick = { scope.launch {
                     reveal.animateTo(.91f, spring(dampingRatio = .63f, stiffness = 1000f))
@@ -781,7 +1159,7 @@ private fun ReminderEditor(
                 value = notes,
                 onValueChange = { notes = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("What’s the first small step? (optional)") },
+                placeholder = { Text("Add a note") },
                 minLines = 2,
                 maxLines = 3,
                 shape = RoundedCornerShape(17.dp),
@@ -830,16 +1208,21 @@ private fun ReminderEditor(
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     EditorChip(icon = Icons.Outlined.Inbox, label = listName, selected = true, onClick = { listMenu = true }, modifier = Modifier.fillMaxWidth())
-                    EditorMenu(listMenu, lists, listName, { listMenu = false }) { listName = it }
+                    DropdownMenu(expanded = listMenu, onDismissRequest = { listMenu = false }) {
+                        lists.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { listName = name; listMenu = false }) }
+                    }
                 }
                 Box(Modifier.weight(1f)) {
                     EditorChip(icon = Icons.Outlined.Repeat, label = if (repeatRule == "Never") "Repeat" else repeatRule, selected = repeatRule != "Never", onClick = { repeatMenu = true }, modifier = Modifier.fillMaxWidth())
-                    EditorMenu(repeatMenu, repeatOptions, repeatRule, { repeatMenu = false }) { rule ->
-                        repeatRule = rule
-                        if (rule != "Never" && dueAtMillis == null) {
-                            dueAtMillis = LocalDate.now().atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                            allDay = true
-                        }
+                    DropdownMenu(expanded = repeatMenu, onDismissRequest = { repeatMenu = false }) {
+                        repeatOptions.forEach { rule -> DropdownMenuItem(text = { Text(rule) }, onClick = {
+                            repeatRule = rule
+                            if (rule != "Never" && dueAtMillis == null) {
+                                dueAtMillis = LocalDate.now().atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                allDay = true
+                            }
+                            repeatMenu = false
+                        }) }
                     }
                 }
             }
@@ -869,21 +1252,6 @@ private fun ReminderEditor(
                     Text(if (existing == null) "Save reminder" else "Save changes", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun EditorMenu(expanded: Boolean, choices: List<String>, selected: String,
-    onDismiss: () -> Unit, onSelect: (String) -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss,
-        containerColor = DaymarkColors.card, shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, DaymarkColors.line)) {
-        choices.forEach { choice ->
-            DropdownMenuItem(text = { Text(choice, color = DaymarkColors.ink) },
-                modifier = Modifier.background(if (choice == selected) DaymarkColors.lilac else Color.Transparent),
-                trailingIcon = { if (choice == selected) Icon(Icons.Outlined.Check, "Selected", tint = DaymarkColors.violetDark) },
-                onClick = { onSelect(choice); onDismiss() })
         }
     }
 }
@@ -920,7 +1288,7 @@ private fun PermissionSettingsDialog(darkTheme: Boolean, onDarkThemeChange: (Boo
             verticalArrangement = Arrangement.spacedBy(15.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Settings", Modifier.weight(1f), fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, color = DaymarkColors.ink, fontSize = 28.sp,
+                Text("Settings", Modifier.weight(1f), color = DaymarkColors.ink, fontSize = 28.sp,
                     letterSpacing = (-.8).sp, fontWeight = FontWeight.Bold)
                 IconButton(onClick = close, modifier = Modifier.size(42.dp).background(DaymarkColors.lilac, CircleShape)) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close settings", tint = DaymarkColors.ink)
@@ -954,7 +1322,6 @@ private fun PermissionSettingsDialog(darkTheme: Boolean, onDarkThemeChange: (Boo
                 }
             }
             } else {
-            LiveUpdateAccess()
             PermissionRow("Notifications", notificationsOn, "Show reminder alerts") {
                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             }

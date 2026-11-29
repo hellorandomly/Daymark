@@ -126,14 +126,14 @@ class ReminderAlertActivity : ComponentActivity() {
             if (ringing?.isEmpty() == true && !busy) finish()
         }
 
-        fun act(until: Long? = null, center: Boolean = false, park: Boolean = false) {
+        fun act(until: Long? = null, center: Boolean = false, park: Boolean = false, focusTimer: Boolean = false) {
             val item = selected ?: return
             if (busy) return
             busy = true
             sheet = false
             scope.launch {
                 val success = if (park) ReminderScheduler.park(this@ReminderAlertActivity, item)
-                    else ReminderScheduler.respond(this@ReminderAlertActivity, item, until, center)
+                    else ReminderScheduler.respond(this@ReminderAlertActivity, item, until, center, focusTimer)
                 if (!success) error = if (park) "Android didn’t show the moved reminder. Check Daymark’s Moved reminders notification setting." else "That reminder time is no longer available."
                 busy = false
             }
@@ -192,13 +192,15 @@ class ReminderAlertActivity : ComponentActivity() {
                     OutlinedButton(onClick = { act(System.currentTimeMillis() + 600_000) }, enabled = selected != null && !busy,
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 58.dp),
                         shape = RoundedCornerShape(22.dp)) { Text("Snooze 10 min", fontSize = 16.sp) }
-                    TextButton(onClick = { sheet = true }, enabled = selected != null && !busy,
+                    TextButton(onClick = { act(park = true) }, enabled = selected != null && !busy,
                         modifier = Modifier.fillMaxWidth()) { Text("Move to notification center") }
+                    TextButton(onClick = { sheet = true }, enabled = selected != null && !busy,
+                        modifier = Modifier.fillMaxWidth()) { Text("Remind later") }
                 }
             }
         }
         if (sheet) {
-            ReminderLaterSheet(onDismiss = { sheet = false }, onMove = { act(park = true) },
+            ReminderLaterSheet(onDismiss = { sheet = false }, onFocus = { act(System.currentTimeMillis() + 600_000L, focusTimer = true) },
                 onSchedule = { act(it, center = true) })
         }
     }

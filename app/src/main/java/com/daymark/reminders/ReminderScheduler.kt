@@ -109,6 +109,7 @@ object ReminderScheduler {
                 ensureOccurrence(dao, updated)
             }
         }
+        context.getSystemService(NotificationManager::class.java).cancel("timer:${tag(current)}", 1)
         next?.let { arm(context, it) }
         val inApp = foreground && item.fullscreen && !centerOnly
         post(context, item, ringing, fullScreen = item.fullscreen && !centerOnly && !inApp && canUseFullscreen(context), parked = centerOnly)
@@ -117,7 +118,7 @@ object ReminderScheduler {
         }
     }
 
-    suspend fun respond(context: Context, key: Occurrence, snoozeUntil: Long?, centerOnly: Boolean = false): Boolean = mutex.withLock {
+    suspend fun respond(context: Context, key: Occurrence, snoozeUntil: Long?, centerOnly: Boolean = false, focusTimer: Boolean = false): Boolean = mutex.withLock {
         val db = ReminderDatabase.get(context)
         val dao = db.reminders()
         val current = dao.occurrence(key.reminderId, key.scheduledAt) ?: return@withLock false
@@ -135,7 +136,10 @@ object ReminderScheduler {
         if (snoozeUntil == null) context.getSharedPreferences("alert_center", Context.MODE_PRIVATE).edit().remove(tag(current)).apply()
         else if (centerOnly) context.getSharedPreferences("alert_center", Context.MODE_PRIVATE).edit().putBoolean(tag(current), true).apply()
         cancel(context, current)
-        if (snoozeUntil != null) arm(context, updated)
+        if (snoozeUntil != null) {
+            arm(context, updated)
+            if (focusTimer) postFocusTimer(context, item, updated)
+        }
         true
     }
 
@@ -158,6 +162,7 @@ object ReminderScheduler {
         context.getSystemService(AlarmManager::class.java)
             .cancel(broadcast(context, item, ALARM, ReminderAlarmReceiver::class.java))
         context.getSystemService(NotificationManager::class.java).cancel(tag(item), 1)
+        context.getSystemService(NotificationManager::class.java).cancel("timer:${tag(item)}", 1)
         context.getSystemService(NotificationManager::class.java).cancel(centerTag(item), 1)
     }
 
@@ -168,21 +173,36 @@ object ReminderScheduler {
         val reminder = dao.getById(key.reminderId) ?: return@withLock false
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!post(context, reminder, current, fullScreen = false, parked = true, quiet = true)) return@withLock false
-        var visible = false
-        repeat(6) {
-            if (!visible) {
-                delay(100)
-                visible = manager.activeNotifications.any { it.tag == centerTag(current) && it.id == 1 }
-            }
-        }
-        if (!visible) {
-            manager.cancel(centerTag(current), 1)
-            return@withLock false
-        }
         context.getSharedPreferences("alert_center", Context.MODE_PRIVATE).edit().putBoolean(tag(current), true).apply()
         dao.putOccurrence(current.copy(state = "parked"))
         manager.cancel(tag(key), 1)
         true
+    }
+
+    private fun postFocusTimer(context: Context, reminder: Reminder, item: Occurrence) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = "daymark_focus"
+        manager.createNotificationChannel(NotificationChannel(channel, "Focus timers", NotificationManager.IMPORTANCE_DEFAULT))
+        val builder = android.app.Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (hideLockedDetails(context)) "Daymark focus timer" else reminder.title)
+            .setContentText("Focus timer")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+            .setWhen(item.alertAt)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setTimeoutAfter((item.alertAt - System.currentTimeMillis()).coerceAtLeast(1L))
+            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), pendingFlags))
+            .addAction(android.app.Notification.Action.Builder(null, "Done",
+                broadcast(context, item, DONE, ReminderActionReceiver::class.java)).build())
+        if (Build.VERSION.SDK_INT >= 36) builder.extras.putBoolean(android.app.Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+        try {
+            manager.notify("timer:${tag(item)}", 1, builder.build())
+        } catch (_: SecurityException) {
+            // The alarm still ends the timer if notification permission was revoked.
+        }
     }
 
     private fun post(context: Context, reminder: Reminder, item: Occurrence, fullScreen: Boolean, parked: Boolean = false, quiet: Boolean = false): Boolean {

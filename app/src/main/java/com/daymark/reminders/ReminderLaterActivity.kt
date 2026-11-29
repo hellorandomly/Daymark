@@ -32,10 +32,11 @@ class ReminderLaterActivity : ComponentActivity() {
                 onSurface = Color(0xFFF8F1FF)
             )) {
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF1B1526)) {
-                    ReminderLaterSheet(onDismiss = { if (!busy) finish() }, enabled = !busy, error = error) { time ->
+                    fun schedule(time: Long, focus: Boolean) {
+                        if (busy) return
                         busy = true
                         scope.launch {
-                            if (ReminderScheduler.respond(this@ReminderLaterActivity, key, time, centerOnly = true)) {
+                            if (ReminderScheduler.respond(this@ReminderLaterActivity, key, time, centerOnly = true, focusTimer = focus)) {
                                 finish()
                             } else {
                                 error = "This alert or time is no longer available."
@@ -43,6 +44,9 @@ class ReminderLaterActivity : ComponentActivity() {
                             }
                         }
                     }
+                    ReminderLaterSheet(onDismiss = { if (!busy) finish() }, enabled = !busy, error = error,
+                        onFocus = { schedule(System.currentTimeMillis() + 600_000L, true) },
+                        onSchedule = { schedule(it, false) })
                 }
             }
         }
@@ -53,7 +57,7 @@ class ReminderLaterActivity : ComponentActivity() {
 @Composable
 internal fun ReminderLaterSheet(
     onDismiss: () -> Unit,
-    onMove: (() -> Unit)? = null,
+    onFocus: (() -> Unit)? = null,
     enabled: Boolean = true,
     error: String? = null,
     onSchedule: (Long) -> Unit
@@ -67,9 +71,9 @@ internal fun ReminderLaterSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("Remind later", style = MaterialTheme.typography.headlineSmall)
-            if (onMove != null) {
-                Button(onClick = onMove, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                    Text("Move now")
+            if (onFocus != null) {
+                Button(onClick = onFocus, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                    Text("Start 10-minute focus timer")
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -37,7 +37,7 @@ internal enum class AlertMotion(val title: String) {
 internal fun Context.appearancePrefs() = getSharedPreferences("daymark", Context.MODE_PRIVATE)
 internal fun Context.alertPalette() = DaymarkPalette.entries.firstOrNull {
     it.name == appearancePrefs().getString("palette", null)
-} ?: DaymarkPalette.Lilac
+} ?: DaymarkPalette.Lagoon
 internal fun Context.alertMotion() = AlertMotion.entries.firstOrNull {
     it.name == appearancePrefs().getString("alert_motion", null)
 } ?: AlertMotion.Orbit

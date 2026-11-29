@@ -169,7 +169,7 @@ object ReminderScheduler {
     suspend fun park(context: Context, key: Occurrence): Boolean = mutex.withLock {
         val dao = ReminderDatabase.get(context).reminders()
         val current = dao.occurrence(key.reminderId, key.scheduledAt) ?: return@withLock false
-        if (current.state != "ringing" || current.alertAt != key.alertAt) return@withLock false
+        if (current.state !in listOf("ringing", "parked") || current.alertAt != key.alertAt) return@withLock false
         val reminder = dao.getById(key.reminderId) ?: return@withLock false
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!post(context, reminder, current, fullScreen = false, parked = true, quiet = true)) return@withLock false

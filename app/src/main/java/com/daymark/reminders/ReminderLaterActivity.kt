@@ -71,6 +71,7 @@ internal fun ReminderLaterSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("Remind later", style = MaterialTheme.typography.headlineSmall)
+            LiveUpdateAccess()
             if (onFocus != null) {
                 Button(onClick = onFocus, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                     Text("Start 10-minute focus timer")
@@ -109,5 +110,27 @@ internal fun ReminderLaterSheet(
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+}
+
+@Composable
+internal fun LiveUpdateAccess() {
+    if (android.os.Build.VERSION.SDK_INT < 36) return
+    val context = LocalContext.current
+    val manager = context.getSystemService(android.app.NotificationManager::class.java)
+    var allowed by remember { mutableStateOf(manager.canPostPromotedNotifications()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        allowed = manager.canPostPromotedNotifications()
+        onPauseOrDispose { }
+    }
+    if (!allowed) {
+        TextButton(onClick = {
+            val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            runCatching { context.startActivity(intent) }.onFailure {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+        }) { Text("Allow live timer in status bar") }
     }
 }

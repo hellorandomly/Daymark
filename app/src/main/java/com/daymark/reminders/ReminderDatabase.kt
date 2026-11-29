@@ -51,6 +51,9 @@ interface ReminderDao {
     @Query("SELECT * FROM occurrences WHERE state = 'ringing' ORDER BY alertAt, reminderId")
     fun observeRinging(): Flow<List<Occurrence>>
 
+    @Query("SELECT * FROM occurrences WHERE state = 'parked' ORDER BY alertAt DESC")
+    fun observeParked(): Flow<List<Occurrence>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putOccurrence(value: Occurrence)
 

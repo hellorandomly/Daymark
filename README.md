@@ -1,30 +1,18 @@
-# Daymark V2 (Experimental)
+# Daymark
 
-Daymark V2 is a local-first task and focus app, rebuilt from scratch for the `ExperimentalV2` branch. It is designed around a small next step, calm visual hierarchy, and useful reminders without full-screen interruptions.
+Daymark is a local Android reminders app built with Kotlin, Jetpack Compose, Room, and Android alarms.
 
-## The experience
+## Build and run
 
-- **Desk** puts one current task first, offers quick capture, and starts a 25 minute focus block.
-- **Timeline**, **Collections**, and **Completed** live in the Atlas sheet behind **More**.
-- The bottom dock centers **Add**, **Search**, and **More**. Search covers task names, notes, and collections.
-- Tasks can have notes, a collection, and an optional date and time. Light and dark palettes are available.
+Open this folder in Android Studio and sync. The project uses API 37 to compile and supports Android 8 and newer. With the Android SDK and a compatible JDK available, run `gradlew.bat :app:assembleDebug` on Windows. The debug APK is created at `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Reminders and focus
+## Try a full-screen alert
 
-A scheduled task posts a regular, dismissible notification to the notification shade when it is due. It offers **Focus 25 min**, **Done**, and **10 minutes**.
+1. Open the reminder editor, add a date and time a few minutes ahead, and select **Alert · Full screen**.
+2. Allow notifications. In Daymark settings, check **Exact alarms** and **Full-screen alerts**. Android manages these independently.
+3. Lock the phone and wait for the alert. On an unlocked phone or when Android blocks a full-screen launch, tap the notification to open the alert page.
+4. Tap **Done**, **Snooze 10 min**, or **More snooze options**. Snoozing an occurrence leaves its recurrence schedule intact. Enable **Hide alert details on lock screen** in Daymark settings to mask the title and note.
 
-Starting focus creates an ongoing countdown notification with **Pause**, **Resume**, **+5 min**, and **Done** actions. It uses Android's chronometer and requests promoted-ongoing presentation on supported Android versions, which compatible device software can surface in compact status areas such as OPPO Aqua Dynamics. The exact island presentation is controlled by the phone and its notification settings. When a focus block ends, Daymark posts a completion prompt.
+Full-screen wake behavior depends on Android and device settings. Without exact alarm access, Android can delay the fallback notification. All-day dates currently use 9:00 AM local time for alerts. Existing reminders retain their data and migrate to notification-only mode.
 
-Alarms are restored after reboot. When exact-alarm access is unavailable, Daymark falls back to Android's inexact idle-aware alarm.
-
-## Data and build
-
-V2 stores tasks and focus sessions locally in `daymark_v2.db`. It does not automatically import V1 reminders; V1 data remains isolated.
-
-Open the project in Android Studio and sync, or run:
-
-```sh
-./gradlew :app:assembleDebug
-```
-
-The debug APK is created at `app/build/outputs/apk/debug/app-debug.apk`.
+Type a reminder such as “Submit report tomorrow at 6 pm” to preview the interpreted schedule. The Lists tab supports adding and renaming custom lists.

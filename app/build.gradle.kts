@@ -12,8 +12,8 @@ android {
         applicationId = "com.daymark.reminders"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.0"
+        versionCode = 9
+        versionName = "1.9"
     }
 
     buildFeatures {

@@ -27,6 +27,10 @@
         </activity>
 
         <activity
+            android:name=".DaymarkSpaceActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ReminderAlertActivity"
             android:exported="false"
             android:launchMode="singleTop"
@@ -36,6 +40,18 @@
             android:name=".ReminderLaterActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <receiver
+            android:name=".ScribbleWidget"
+            android:label="@string/scribble_widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/scribble_widget_info" />
+        </receiver>
 
         <receiver
             android:name=".ReminderAlarmReceiver"

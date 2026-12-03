@@ -45,6 +45,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,6 +87,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Search
@@ -125,7 +128,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -152,11 +157,11 @@ private val LocalPalette = compositionLocalOf { DaymarkPalette.Lilac }
 
 private object DaymarkColors {
     val canvas: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF12201F) else Color(0xFFF1F5F3)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF191820) else Color(0xFFFAF9F7)
     val ink: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFFE8F2EE) else Color(0xFF193331)
+        @Composable get() = if (DarkDaymark.current) Color(0xFFF1EDF5) else Color(0xFF201C26)
     val muted: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFFA8C0B9) else Color(0xFF6D827E)
+        @Composable get() = if (DarkDaymark.current) Color(0xFFBDB5C6) else Color(0xFF625A6A)
     val violet: Color
         @Composable get() = if (DarkDaymark.current) LocalPalette.current.dark else LocalPalette.current.light
     val violetDark: Color
@@ -173,11 +178,11 @@ private object DaymarkColors {
     val mint: Color
         @Composable get() = if (DarkDaymark.current) Color(0xFF294C46) else Color(0xFFD9F0E3)
     val card: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF1D302E) else Color(0xFFFCFDFC)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF24212C) else Color.White
     val line: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF38514C) else Color(0xFFD7E3DE)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF413B49) else Color(0xFFE7E2E9)
     val white: Color
-        @Composable get() = if (DarkDaymark.current) Color(0xFF29413D) else Color(0xFFFFFFFF)
+        @Composable get() = if (DarkDaymark.current) Color(0xFF302B39) else Color.White
 }
 
 private enum class MainTab(val label: String) {
@@ -237,6 +242,7 @@ internal fun DaymarkTheme(darkTheme: Boolean, palette: DaymarkPalette, content: 
 @Composable
 private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeChange: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val dao = remember { ReminderDatabase.get(context).reminders() }
     val reminders by dao.observeAll().collectAsState(initial = emptyList())
     val parked by dao.observeParked().collectAsState(initial = emptyList())
@@ -343,7 +349,7 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
         scope.launch {
             val list = if (tab == MainTab.Lists && selectedList != "All lists") selectedList else "Inbox"
             val reminder = Reminder(title = parsed.title, listName = list, dueAtMillis = parsed.dueAtMillis, allDay = parsed.dueAtMillis != null && !parsed.hasTime)
-            val fullscreen = parsed.dueAtMillis != null
+            val fullscreen = parsed.dueAtMillis != null && preferences.getBoolean("prefer_fullscreen", true)
             ReminderScheduler.save(context, reminder.copy(fullscreen = fullscreen))
             if (parsed.dueAtMillis != null) requestNotifications()
             if (fullscreen && !ReminderScheduler.canUseFullscreen(context)) settingsOpen = true
@@ -360,6 +366,7 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
                 return@launch
             }
             ReminderScheduler.completeFromList(context, reminder)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             if (reminder.repeatRule == "Never" &&
                 snackbar.showSnackbar("Reminder completed", "Undo") == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 ReminderScheduler.save(context, reminder.copy(isCompleted = false))
@@ -395,13 +402,9 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
         Box(Modifier.fillMaxSize().blur(if (editorOpen) 18.dp else 0.dp).dockBackdrop(innerPadding.calculateBottomPadding())) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                translationX = tabDirection * (1f - pageReveal.value) * 38.dp.toPx()
+                translationX = tabDirection * (1f - pageReveal.value) * 10.dp.toPx()
                 alpha = (pageDeparture.value * (.38f + pageReveal.value * .62f)).coerceIn(0f, 1f)
-                scaleX = .985f + .015f * pageReveal.value
-                scaleY = scaleX
-            }.background(
-                Brush.verticalGradient(listOf(DaymarkColors.lilac.copy(alpha = .82f), DaymarkColors.canvas, DaymarkColors.coral.copy(alpha = .72f)))
-            ),
+            }.background(DaymarkColors.canvas),
             contentPadding = PaddingValues(start = 22.dp, end = 22.dp,
                 top = innerPadding.calculateTopPadding() + 18.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(15.dp)
@@ -417,35 +420,12 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
                 DaymarkNavigation(tab = dockTab, onSelect = { dockTab = it })
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MoreActionCard("Scribble", Icons.Outlined.Edit,
-                        { context.startActivity(spaceIntent(context, SpaceKind.Scribble)) }, Modifier.weight(1f))
-                    MoreActionCard("Notes", Icons.Outlined.Article,
-                        { context.startActivity(spaceIntent(context, SpaceKind.Notes)) }, Modifier.weight(1f))
-                }
-            }
-            item {
                 QuickAddCard(
                     value = quickText,
                     onValueChange = { quickText = it; stripSchedule = false },
                     onAdd = ::quickAdd,
                     onDetails = { editingReminder = null; editorOpen = true }
                 )
-            }
-            if (quickText.isBlank()) item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(
-                        onClick = { voiceOpen = true }, shape = RoundedCornerShape(50), color = DaymarkColors.lilac.copy(alpha = .84f),
-                        border = BorderStroke(1.dp, DaymarkColors.white.copy(alpha = .76f))
-                    ) {
-                        Row(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = DaymarkColors.violet, modifier = Modifier.size(15.dp))
-                            Text("Speak", color = DaymarkColors.violetDark, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Text("Try “tomorrow at 4 pm”", color = DaymarkColors.muted, fontSize = 11.sp)
-                }
             }
             if (parsedQuick.dueAtMillis != null && !stripSchedule) {
                 item {
@@ -454,6 +434,16 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
                         TextButton(onClick = { editingReminder = null; editorOpen = true }) { Text("Edit") }
                         TextButton(onClick = { stripSchedule = true }) { Text("Remove") }
                     }
+                }
+            }
+            if (quickText.isBlank()) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WorkspaceShortcut("Scribble", Icons.Outlined.Edit, DaymarkColors.butter,
+                        { context.startActivity(spaceIntent(context, SpaceKind.Scribble)) }, Modifier.weight(1f))
+                    WorkspaceShortcut("Notes", Icons.Outlined.Article, DaymarkColors.coral,
+                        { context.startActivity(spaceIntent(context, SpaceKind.Notes)) }, Modifier.weight(1f))
+                    WorkspaceShortcut("Speak", Icons.Outlined.Mic, DaymarkColors.lilacDeep,
+                        { voiceOpen = true }, Modifier.weight(1f))
                 }
             }
             if (parked.isNotEmpty() && tab == MainTab.Today && !showCompleted) {
@@ -637,9 +627,7 @@ private fun HeaderBlock(tab: MainTab, activeCount: Int, onSettings: () -> Unit) 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(dateText.uppercase(Locale.getDefault()), color = DaymarkColors.violetDark, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(DaymarkColors.white.copy(alpha = .58f))
-                        .border(1.dp, DaymarkColors.white.copy(alpha = .75f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 7.dp))
+                Text(dateText, color = DaymarkColors.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Text(
                     when (tab) {
                         MainTab.Today -> "Today"
@@ -647,8 +635,8 @@ private fun HeaderBlock(tab: MainTab, activeCount: Int, onSettings: () -> Unit) 
                         MainTab.Lists -> "Lists"
                     },
                     color = DaymarkColors.ink,
-                    fontSize = 35.sp,
-                    lineHeight = 39.sp,
+                    fontSize = 43.sp,
+                    lineHeight = 47.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-1.2).sp
                 )
@@ -677,7 +665,7 @@ private fun NextReminderCard(reminder: Reminder, onDone: () -> Unit, onOpen: () 
     Box(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
             .shadow(10.dp, RoundedCornerShape(26.dp), ambientColor = DaymarkColors.violet.copy(alpha = .17f), spotColor = DaymarkColors.violet.copy(alpha = .15f))
-            .background(Brush.linearGradient(listOf(DaymarkColors.lilacDeep, DaymarkColors.coral, DaymarkColors.butter)))
+            .background(DaymarkColors.lilacDeep)
             .border(1.dp, DaymarkColors.white.copy(alpha = .72f), RoundedCornerShape(26.dp)).clickable(onClick = onOpen)
             .padding(horizontal = 19.dp, vertical = 18.dp)
     ) {
@@ -711,7 +699,7 @@ private fun NextReminderCard(reminder: Reminder, onDone: () -> Unit, onOpen: () 
 private fun QuickAddCard(value: String, onValueChange: (String) -> Unit, onAdd: () -> Unit, onDetails: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(25.dp), ambientColor = DaymarkColors.violet.copy(alpha = .16f), spotColor = DaymarkColors.violet.copy(alpha = .12f))
-            .clip(RoundedCornerShape(25.dp)).background(Brush.linearGradient(listOf(DaymarkColors.card.copy(alpha = .91f), DaymarkColors.lilac.copy(alpha = .78f))))
+            .clip(RoundedCornerShape(25.dp)).background(DaymarkColors.card)
             .border(1.dp, DaymarkColors.white.copy(alpha = .88f), RoundedCornerShape(25.dp)).padding(start = 14.dp, end = 9.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -905,7 +893,7 @@ private fun DaymarkNavigation(tab: MainTab, onSelect: (MainTab) -> Unit) {
             val segment = maxWidth / tabs.size
             val position = dragPosition ?: settledPosition
             Box(Modifier.offset(x = segment * position).width(segment).height(52.dp).clip(pill)
-                .background(Brush.verticalGradient(listOf(DaymarkColors.violet, DaymarkColors.violetDark))))
+                .background(DaymarkColors.violet))
             Row(Modifier.fillMaxWidth()) {
             MainTab.entries.forEach { item ->
                 val selected = item == tab
@@ -942,16 +930,16 @@ private fun DaymarkActionBar(onAdd: () -> Unit, onSearch: () -> Unit, onMore: ()
             .padding(horizontal = 13.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ActionBarItem("Add", Icons.Outlined.Add, onAdd, Modifier.weight(1f))
+        ActionBarItem("Search", Icons.Outlined.Search, onSearch, Modifier.weight(1f))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             IconButton(
-                onClick = onSearch,
+                onClick = onAdd,
                 modifier = Modifier.size(56.dp).shadow(8.dp, CircleShape)
                     .clip(CircleShape)
                     .background(Brush.linearGradient(listOf(DaymarkColors.violet, DaymarkColors.violetDark)))
                     .border(2.dp, DaymarkColors.card, CircleShape)
             ) {
-                Icon(Icons.Outlined.Search, contentDescription = "Search reminders", tint = Color.White, modifier = Modifier.size(25.dp))
+                Icon(Icons.Outlined.Add, contentDescription = "Add reminder", tint = Color.White, modifier = Modifier.size(25.dp))
             }
         }
         ActionBarItem("More", Icons.Outlined.MoreHoriz, onMore, Modifier.weight(1f))
@@ -1026,6 +1014,26 @@ private fun DaymarkMoreSheet(currentTab: MainTab, completedVisible: Boolean,
                     Text("Settings & appearance", color = DaymarkColors.ink, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceShortcut(
+    label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color,
+    onClick: () -> Unit, modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .96f else 1f, tween(110), label = "Shortcut press")
+    Surface(onClick = onClick, interactionSource = interaction,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        shape = RoundedCornerShape(18.dp), color = tint) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, contentDescription = null, tint = DaymarkColors.ink, modifier = Modifier.size(19.dp))
+            Text(label, color = DaymarkColors.ink, fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1131,8 +1139,6 @@ private fun ReminderEditor(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val reveal = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { reveal.animateTo(1f, spring(dampingRatio = .58f, stiffness = 420f)) }
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = sheetState,
         containerColor = DaymarkColors.card,
@@ -1141,10 +1147,7 @@ private fun ReminderEditor(
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
         Column(
             modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                .padding(bottom = 12.dp).graphicsLayer {
-                    translationY = (1f - reveal.value) * 16.dp.toPx()
-                    alpha = (.75f + reveal.value * .25f).coerceIn(0f, 1f)
-                },
+                .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(15.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1294,8 +1297,16 @@ private fun PermissionSettingsDialog(darkTheme: Boolean, onDarkThemeChange: (Boo
     var hideDetails by remember { mutableStateOf(hideLockedDetails(context)) }
     var motion by remember { mutableStateOf(context.alertMotion()) }
     var appearance by remember { mutableStateOf(true) }
-    val notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    val alarmsOn = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    var notificationsOn by remember { mutableStateOf(false) }
+    var alarmsOn by remember { mutableStateOf(false) }
+    var fullscreenOn by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        alarmsOn = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+        fullscreenOn = ReminderScheduler.canUseFullscreen(context)
+        onPauseOrDispose { }
+    }
     FrostedDialog(onDismiss = onDismiss, alignment = Alignment.Center) { close ->
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp).clip(RoundedCornerShape(28.dp))
@@ -1346,7 +1357,7 @@ private fun PermissionSettingsDialog(darkTheme: Boolean, onDarkThemeChange: (Boo
                 }
             }
             if (Build.VERSION.SDK_INT >= 34) {
-                PermissionRow("Full-screen alerts", ReminderScheduler.canUseFullscreen(context), "Allow Daymark to open the alert screen") {
+                PermissionRow("Full-screen alerts", fullscreenOn, "Allow Daymark to open the alert screen") {
                     context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))
                     close()
                 }

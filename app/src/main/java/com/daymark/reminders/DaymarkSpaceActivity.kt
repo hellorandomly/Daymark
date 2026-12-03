@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.Dao
@@ -184,7 +185,7 @@ class DaymarkSpaceActivity : ComponentActivity() {
                     }
                 }) { Text(if (isLocked) "Turn off lock" else "Lock Notes") }
             }
-            Text(kind.label, style = MaterialTheme.typography.displaySmall)
+            Text(kind.label, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.ExtraBold)
             accessError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 onClick = { editing = SpaceEntry(kind = kind.name) },
@@ -193,12 +194,19 @@ class DaymarkSpaceActivity : ComponentActivity() {
             if (entries.isEmpty()) {
                 Text(if (scribble) "Capture a thought and a small next step." else "Save ideas, plans, and longer notes.")
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)
+            ) {
                 items(entries, key = { it.id }) { item ->
                     Card(
                         onClick = { editing = item },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp)
+                        modifier = Modifier.fillMaxWidth().animateItem(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, MaterialTheme.colorScheme.outlineVariant
+                        )
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(item.title.ifBlank { "Untitled note" }, style = MaterialTheme.typography.titleMedium,

@@ -6,7 +6,6 @@ import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,20 +14,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,13 +58,8 @@ class ReminderAlertActivity : ComponentActivity() {
                 surface = Color(0xFF302339), onSurface = Color(0xFFFFF4EE)
             )) {
                 if (preview) {
-                    Box(Modifier.fillMaxSize()) {
-                        AlertArtwork(palette, motion, Unit, Modifier.matchParentSize(), loop = true)
-                        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Text("Alert preview", color = palette.warm)
-                            Text("Water the plants", color = Color.White, style = MaterialTheme.typography.displayMedium)
-                            Button(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) { Text("Close preview") }
-                        }
+                    AlertLayout(palette, motion, Unit, "Alert preview", "Water the plants", null) {
+                        Button(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) { Text("Close preview") }
                     }
                 } else AlertPage(palette, motion)
             }
@@ -120,11 +102,6 @@ class ReminderAlertActivity : ComponentActivity() {
         var sheet by remember(selected) { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         var error by remember(selected) { mutableStateOf<String?>(null) }
-        val entrance = remember { Animatable(0f) }
-        LaunchedEffect(selected) {
-            entrance.snapTo(0f)
-            entrance.animateTo(1f, spring(dampingRatio = .59f, stiffness = 330f))
-        }
         LaunchedEffect(ringing, busy) {
             if (ringing?.isEmpty() == true && !busy) finish()
         }
@@ -152,67 +129,38 @@ class ReminderAlertActivity : ComponentActivity() {
         }
 
         val hideDetails = locked && hideLockedDetails(this)
-        val art = rememberGraphicsLayer()
-        Box(Modifier.fillMaxSize().blur(if (sheet) 18.dp else 0.dp).background(if (motion == AlertMotion.Wallpaper) Color.Transparent else Color(0xFF21172C))) {
-            AlertArtwork(palette, motion, selected, Modifier.matchParentSize().drawWithContent {
-                art.record { this@drawWithContent.drawContent() }
-                drawLayer(art)
-            }, loop = true)
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(26.dp)) {
-                Text("DAYMARK", modifier = Modifier.alertGlass(art, 50).padding(horizontal = 14.dp, vertical = 9.dp),
-                    color = palette.warm, letterSpacing = 3.sp, fontSize = 12.sp)
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(vertical = 24.dp).graphicsLayer {
-                        alpha = entrance.value.coerceIn(0f, 1f)
-                        translationY = (1f - entrance.value) * 10.dp.toPx()
-                    }, verticalArrangement = Arrangement.Center) {
-                    selected?.let { occurrence ->
-                        Column(Modifier.fillMaxWidth().alertGlass(art, 12).padding(18.dp)) {
-                        Text(timeLabel(occurrence.alertAt), color = palette.warm, fontSize = 19.sp)
-                        if (!hideDetails) reminder?.let {
-                            Spacer(Modifier.height(8.dp))
-                            Text(it.listName, color = Color(0xFFE5C8DF), fontSize = 14.sp)
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Text(if (hideDetails) "Daymark reminder" else reminder?.title ?: "Reminder",
-                            color = Color(0xFFFFF4EE), fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 49.sp)
-                        if (!hideDetails) reminder?.notes?.takeIf { it.isNotBlank() }?.let {
-                            Spacer(Modifier.height(20.dp))
-                            Text(it, color = Color(0xFFF1DCE7), fontSize = 18.sp, lineHeight = 26.sp)
-                        }
-                        }
+        val queue = ringing.orEmpty()
+        val time = selected?.let { timeLabel(it.alertAt) }
+        val label = listOfNotNull(
+            time,
+            reminder?.listName?.takeUnless { hideDetails },
+            if (queue.size > 1) "${queue.indexOfFirst { it == selected } + 1} of ${queue.size}" else null
+        ).joinToString("  ·  ")
+        AlertLayout(palette, motion, selected, label,
+            if (hideDetails) "Daymark reminder" else reminder?.title ?: "Reminder",
+            reminder?.notes?.takeUnless { hideDetails || it.isBlank() }
+        ) {
+            val canAct = selected != null && !busy
+            error?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (hideDetails) TextButton(onClick = {
+                getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
+                    this@ReminderAlertActivity, object : KeyguardManager.KeyguardDismissCallback() {
+                        override fun onDismissSucceeded() { locked = false }
                     }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 8.dp)) }
-                Column {
-                    val queue = ringing.orEmpty()
-                    if (queue.size > 1) {
-                        Text("${queue.indexOfFirst { it == selected } + 1} of ${queue.size} alerts", color = Color(0xFFE5C8DF))
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    if (hideDetails) TextButton(onClick = {
-                        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
-                            this@ReminderAlertActivity, object : KeyguardManager.KeyguardDismissCallback() {
-                                override fun onDismissSucceeded() { locked = false }
-                            }
-                        )
-                    }) { Text("Unlock to view details") }
-                    Button(onClick = { act(null) }, enabled = selected != null && !busy,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp), shape = RoundedCornerShape(22.dp)) {
-                        Text("Done", fontSize = 17.sp)
-                    }
-                    OutlinedButton(onClick = { act(System.currentTimeMillis() + 600_000) }, enabled = selected != null && !busy,
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 58.dp),
-                        shape = RoundedCornerShape(22.dp)) { Text("Snooze 10 min", fontSize = 16.sp) }
-                    TextButton(onClick = { act(park = true) }, enabled = selected != null && !busy,
-                        modifier = Modifier.fillMaxWidth()) { Text("Move to notification center") }
-                    TextButton(onClick = { act(System.currentTimeMillis() + 600_000L, focusTimer = true) },
-                        enabled = selected != null && !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text("Start 10-minute focus timer")
-                    }
-                    TextButton(onClick = { sheet = true }, enabled = selected != null && !busy,
-                        modifier = Modifier.fillMaxWidth()) { Text("Remind later") }
-                }
+                )
+            }) { Text("Unlock to view details") }
+            Button(onClick = { act() }, enabled = canAct,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(18.dp)) {
+                Text("Done", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { act(System.currentTimeMillis() + 600_000L) },
+                    enabled = canAct, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Snooze 10 min") }
+                OutlinedButton(onClick = { sheet = true }, enabled = canAct,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Remind later") }
+            }
+            TextButton(onClick = { act(park = true) }, enabled = canAct, modifier = Modifier.fillMaxWidth()) {
+                Text("Move to notification center")
             }
         }
         if (sheet) {
@@ -223,26 +171,39 @@ class ReminderAlertActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Modifier.alertGlass(scene: GraphicsLayer, roundingPercent: Int): Modifier {
-    val blurred = rememberGraphicsLayer()
-    var position by remember { mutableStateOf(Offset.Zero) }
-    return onGloballyPositioned { position = it.positionInRoot() }
-        .clip(RoundedCornerShape(roundingPercent))
-        .drawWithContent {
-            if (android.os.Build.VERSION.SDK_INT >= 31 && scene.size.width > 0) {
-                // Include pixels around the panel so the blur can sample across its edges.
-                val bleed = 32.dp.roundToPx()
-                blurred.renderEffect = BlurEffect(18.dp.toPx(), 18.dp.toPx(), TileMode.Clamp)
-                blurred.record(size = androidx.compose.ui.unit.IntSize(
-                    size.width.toInt() + 2 * bleed, size.height.toInt() + 2 * bleed
-                )) {
-                    translate(bleed - position.x, bleed - position.y) { drawLayer(scene) }
-                }
-                translate(-bleed.toFloat(), -bleed.toFloat()) { drawLayer(blurred) }
+private fun AlertLayout(
+    palette: DaymarkPalette, motion: AlertMotion, replay: Any?,
+    label: String, title: String, notes: String?, actions: @Composable ColumnScope.() -> Unit
+) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(if (motion == AlertMotion.Wallpaper) Color(0xDF201B29) else Color(0xFF201B29))
+            .safeDrawingPadding()
+    ) {
+        val availableHeight = maxHeight
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = availableHeight)
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AlertMark(palette, motion, replay, Modifier.size(112.dp))
+                if (label.isNotBlank()) Text(label, color = palette.warm, textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelLarge)
+                Text(title, color = Color(0xFFFFF6F1), textAlign = TextAlign.Center, fontSize = 40.sp,
+                    lineHeight = 44.sp, letterSpacing = (-1.2).sp, fontWeight = FontWeight.ExtraBold)
+                if (notes != null) Text(notes, color = Color(0xFFE3D8E3), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyLarge)
             }
-            drawRect(Brush.verticalGradient(listOf(Color(0x36FFFFFF), Color(0x38110A22))))
-            drawContent()
+            Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp), content = actions)
         }
+    }
 }
 
 internal fun timeLabel(time: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(time))

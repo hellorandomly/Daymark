@@ -33,7 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import java.text.DateFormat
 import java.util.Date
 
@@ -139,6 +142,15 @@ class ReminderAlertActivity : ComponentActivity() {
             }
         }
 
+        val lifecycleState by lifecycle.currentStateAsState()
+        LaunchedEffect(selected, sheet, busy, error, lifecycleState) {
+            if (selected != null && !sheet && !busy && error == null &&
+                lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+                delay(30_000L)
+                act(park = true)
+            }
+        }
+
         val hideDetails = locked && hideLockedDetails(this)
         val art = rememberGraphicsLayer()
         Box(Modifier.fillMaxSize().blur(if (sheet) 18.dp else 0.dp).background(if (motion == AlertMotion.Wallpaper) Color.Transparent else Color(0xFF21172C))) {
@@ -194,6 +206,10 @@ class ReminderAlertActivity : ComponentActivity() {
                         shape = RoundedCornerShape(22.dp)) { Text("Snooze 10 min", fontSize = 16.sp) }
                     TextButton(onClick = { act(park = true) }, enabled = selected != null && !busy,
                         modifier = Modifier.fillMaxWidth()) { Text("Move to notification center") }
+                    TextButton(onClick = { act(System.currentTimeMillis() + 600_000L, focusTimer = true) },
+                        enabled = selected != null && !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("Start 10-minute focus timer")
+                    }
                     TextButton(onClick = { sheet = true }, enabled = selected != null && !busy,
                         modifier = Modifier.fillMaxWidth()) { Text("Remind later") }
                 }

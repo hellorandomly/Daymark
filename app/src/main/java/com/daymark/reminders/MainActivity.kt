@@ -73,6 +73,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -200,30 +202,35 @@ class MainActivity : ComponentActivity() {
             val preferences = getSharedPreferences("daymark", MODE_PRIVATE)
             var darkTheme by remember { mutableStateOf(preferences.getBoolean("dark_appearance", false)) }
             var palette by remember { mutableStateOf(alertPalette()) }
-            CompositionLocalProvider(DarkDaymark provides darkTheme, LocalPalette provides palette) {
-                val scheme = if (darkTheme) darkColorScheme(
-                    primary = DaymarkColors.violet, onPrimary = Color(0xFF25172B),
-                    surface = DaymarkColors.card, onSurface = DaymarkColors.ink,
-                    onSurfaceVariant = DaymarkColors.muted, background = DaymarkColors.canvas
-                ) else lightColorScheme(
-                    primary = DaymarkColors.violet,
-                    onPrimary = Color.White,
-                    background = DaymarkColors.canvas,
-                    surface = DaymarkColors.card,
-                    onSurface = DaymarkColors.ink,
-                    onSurfaceVariant = DaymarkColors.muted
-                )
-                MaterialTheme(colorScheme = scheme) {
-                    DaymarkApp(onPaletteChange = {
-                        palette = it
-                        preferences.edit().putString("palette", it.name).apply()
-                    }, onDarkThemeChange = { enabled ->
-                        darkTheme = enabled
-                        preferences.edit().putBoolean("dark_appearance", enabled).apply()
-                    })
-                }
+            DaymarkTheme(darkTheme, palette) {
+                DaymarkApp(onPaletteChange = {
+                    palette = it
+                    preferences.edit().putString("palette", it.name).apply()
+                }, onDarkThemeChange = { enabled ->
+                    darkTheme = enabled
+                    preferences.edit().putBoolean("dark_appearance", enabled).apply()
+                })
             }
         }
+    }
+}
+
+@Composable
+internal fun DaymarkTheme(darkTheme: Boolean, palette: DaymarkPalette, content: @Composable () -> Unit) {
+    CompositionLocalProvider(DarkDaymark provides darkTheme, LocalPalette provides palette) {
+        val scheme = if (darkTheme) darkColorScheme(
+            primary = DaymarkColors.violet, onPrimary = Color(0xFF25172B),
+            surface = DaymarkColors.card, onSurface = DaymarkColors.ink,
+            onSurfaceVariant = DaymarkColors.muted, background = DaymarkColors.canvas
+        ) else lightColorScheme(
+            primary = DaymarkColors.violet,
+            onPrimary = Color.White,
+            background = DaymarkColors.canvas,
+            surface = DaymarkColors.card,
+            onSurface = DaymarkColors.ink,
+            onSurfaceVariant = DaymarkColors.muted
+        )
+        MaterialTheme(colorScheme = scheme, content = content)
     }
 }
 
@@ -408,6 +415,14 @@ private fun DaymarkApp(onPaletteChange: (DaymarkPalette) -> Unit, onDarkThemeCha
             }
             item {
                 DaymarkNavigation(tab = dockTab, onSelect = { dockTab = it })
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MoreActionCard("Scribble", Icons.Outlined.Edit,
+                        { context.startActivity(spaceIntent(context, SpaceKind.Scribble)) }, Modifier.weight(1f))
+                    MoreActionCard("Notes", Icons.Outlined.Article,
+                        { context.startActivity(spaceIntent(context, SpaceKind.Notes)) }, Modifier.weight(1f))
+                }
             }
             item {
                 QuickAddCard(

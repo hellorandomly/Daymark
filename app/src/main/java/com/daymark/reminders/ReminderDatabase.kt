@@ -61,9 +61,10 @@ interface ReminderDao {
     suspend fun removeOccurrence(id: Long, scheduledAt: Long)
 }
 
-@Database(entities = [Reminder::class, Occurrence::class, CustomList::class], version = 2, exportSchema = false)
+@Database(entities = [Reminder::class, Occurrence::class, CustomList::class, SpaceEntry::class], version = 3, exportSchema = false)
 abstract class ReminderDatabase : RoomDatabase() {
     abstract fun reminders(): ReminderDao
+    abstract fun space(): SpaceDao
 
     companion object {
         @Volatile private var instance: ReminderDatabase? = null
@@ -78,6 +79,10 @@ abstract class ReminderDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE reminders ADD COLUMN fullscreen INTEGER NOT NULL DEFAULT 0")
                     db.execSQL("CREATE TABLE occurrences (reminderId INTEGER NOT NULL, scheduledAt INTEGER NOT NULL, alertAt INTEGER NOT NULL, state TEXT NOT NULL, PRIMARY KEY(reminderId, scheduledAt))")
                     db.execSQL("CREATE TABLE custom_lists (name TEXT NOT NULL PRIMARY KEY)")
+                }
+            }, object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE space_entries (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
                 }
             }).build().also { instance = it }
         }

@@ -1156,7 +1156,6 @@ private fun ReminderEditor(
                     Text("Add a date, time, or note.", color = DaymarkColors.muted, fontSize = 12.sp)
                 }
                 IconButton(onClick = { scope.launch {
-                    reveal.animateTo(.91f, spring(dampingRatio = .63f, stiffness = 1000f))
                     sheetState.hide()
                     onDismiss()
                 } }, modifier = Modifier.size(38.dp).clip(CircleShape).background(DaymarkColors.white.copy(alpha = .72f))) {

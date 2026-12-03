@@ -138,8 +138,11 @@ object ReminderScheduler {
             dao.removeOccurrence(current.reminderId, current.scheduledAt)
             if (snoozeUntil != null) dao.putOccurrence(updated)
         }
-        if (snoozeUntil == null) context.getSharedPreferences("alert_center", Context.MODE_PRIVATE).edit().remove(tag(current)).apply()
-        else if (centerOnly) context.getSharedPreferences("alert_center", Context.MODE_PRIVATE).edit().putBoolean(tag(current), true).apply()
+        context.getSharedPreferences("alert_center", Context.MODE_PRIVATE).edit().apply {
+            val shadeOnly = centerOnly || (!focusTimer && current.state == "parked")
+            if (snoozeUntil != null && shadeOnly) putBoolean(tag(current), true)
+            else remove(tag(current))
+        }.apply()
         cancel(context, current)
         if (snoozeUntil != null) {
             arm(context, updated)
@@ -228,7 +231,12 @@ object ReminderScheduler {
         val reminder = dao.getById(key.reminderId) ?: return@withLock false
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!post(context, reminder, current, fullScreen = false, parked = true, quiet = true)) return@withLock false
-        context.getSharedPreferences("alert_center", Context.MODE_PRIVATE).edit().putBoolean(tag(current), true).apply()
+        withTimeoutOrNull(1_000L) {
+            while (manager.activeNotifications.none { it.tag == centerTag(current) && it.id == 1 }) {
+                delay(50L)
+            }
+            true
+        } ?: return@withLock false
         dao.putOccurrence(current.copy(state = "parked"))
         manager.cancel(tag(key), 1)
         true
@@ -261,7 +269,7 @@ object ReminderScheduler {
         }
         builder.addAction(android.app.Notification.Action.Builder(null, "Done",
             broadcast(context, item, DONE, ReminderActionReceiver::class.java)).build())
-        if (Build.VERSION.SDK_INT >= 36) {
+        if (Build.VERSION.SDK_INT >= 36 && pausedRemainingMillis == null) {
             builder.extras.putBoolean(android.app.Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
         }
         try {
@@ -294,7 +302,8 @@ object ReminderScheduler {
             .setPublicVersion(NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification).setContentTitle("Daymark reminder").build())
             .setCategory(if (reminder.fullscreen && !parked) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
-            .setContentIntent(options)
+            .setContentIntent(if (reminder.fullscreen && !parked) open else options)
+            .setOngoing(false)
             .addAction(0, "Done", broadcast(context, item, DONE, ReminderActionReceiver::class.java))
             .addAction(0, "10 min", broadcast(context, item, SNOOZE, ReminderActionReceiver::class.java))
             .addAction(0, "Remind later", options)
